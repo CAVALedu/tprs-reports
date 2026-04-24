@@ -140,6 +140,8 @@ WHERE
   -- removes 'Overdue' and 'LoanCompleted' status updates overriding the timestamp
   AND evr.statusinfo__status != 'Overdue'
   AND evr.statusinfo__status != 'LoanCompleted'
+  -- removes partner messaging from overriding the status timestamp
+  AND evr.messageinfo__reason_for_message != 'Notification'
 ORDER BY
 -- ordering by the internal transaction ID and event timestamp (shipped) to ensure we get the last event for each transaction.
   itx.id, ev.timestamp DESC
