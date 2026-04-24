@@ -40,7 +40,7 @@ SELECT DISTINCT ON (itx.id)
   -- Date Requested - converted from UTC to tenant timezone, default to Australia/NSW if no timezone set for tenant.
   (itx.timestamp AT TIME ZONE 'UTC' ) AT TIME ZONE COALESCE(rtz.timezone, 'Australia/NSW') AS date_requested,
   -- Date shipped - converted from UTC to tenant timezone
-  (ev.timestamp AT TIME ZONE 'UTC' ) AT TIME ZONE COALESCE(rtz.timezone, 'Australia/NSW') AS date_shipped,
+  (ev.timestamp AT TIME ZONE 'UTC' ) AT TIME ZONE COALESCE(stz.timezone, 'Australia/NSW') AS date_shipped,
   -- Resource title:
   itd.bibinfo__title,
   -- Resource author:
