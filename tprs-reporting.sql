@@ -20,8 +20,11 @@ SELECT DISTINCT ON (itx.id)
   END AS trimmed_requester_symbol,
   -- Requester NUC / ISIL:
   itx.requester_symbol,
-  -- Requester Org ID - casting to INTEGER:
-  CAST(perc.organization_id AS INTEGER) AS requester_org_id,
+  -- Requester Org ID - casting to INTEGER; fall back to parent org ID
+  CASE
+    WHEN perc.organization_id IS NULL THEN CAST(perpc.organization_id AS INTEGER)
+    ELSE CAST(perc.organization_id AS INTEGER)
+  END AS requester_org_id,
   -- Requester Org Name:
   per.name AS requester_name,
   -- Supplier NUC / ISIL:
@@ -31,15 +34,17 @@ SELECT DISTINCT ON (itx.id)
     WHEN left(sup.supplier_symbol, 8) = 'ISIL:AU-' THEN right(sup.supplier_symbol, -8)
     ELSE sup.supplier_symbol
   END AS trimmed_supplier_symbol,
-  -- Supplier Org ID - casting to INTEGER:
-  -- pesc.organization_id AS supplier_org_id,
-  CAST(pesc.organization_id AS INTEGER) AS supplier_org_id,
+  -- Supplier Org ID - casting to INTEGER; fall back to parent org ID
+  CASE
+    WHEN pesc.organization_id IS NULL THEN CAST(pespc.organization_id AS INTEGER)
+    ELSE CAST(pesc.organization_id AS INTEGER)
+  END AS supplier_org_id,
   -- Supplier Org Name:
   pes.name AS supplier_name,
   -- TO ADD: ISO ILL Number,
-  -- Date Requested - converted from UTC to tenant timezone, default to Australia/NSW if no timezone set for tenant.
+  -- Date Requested - converted from UTC to tenant timezone, default to Australia/NSW if no timezone set for tenant
   (itx.timestamp AT TIME ZONE 'UTC' ) AT TIME ZONE COALESCE(rtz.timezone, 'Australia/NSW') AS date_requested,
-  -- Date shipped - converted from UTC to tenant timezone
+  -- Date shipped - converted from UTC to tenant timezone, default to Australia/NSW if no timezone set for tenant
   (ev.timestamp AT TIME ZONE 'UTC' ) AT TIME ZONE COALESCE(stz.timezone, 'Australia/NSW') AS date_shipped,
   -- Resource title:
   itd.bibinfo__title,
@@ -50,7 +55,7 @@ SELECT DISTINCT ON (itx.id)
   -- Wishlist: Material type,
   -- Service Type - Copy/Loan:
   itd.serviceinfo__service_type,
-  -- Service Level - replacing standard with Core, NULL with core, and first letter uppercase for consistency:
+  -- Service Level - replacing 'standard' with 'Core', NULL with 'Core', and first letter uppercase for consistency:
   CASE
       WHEN LOWER(NULLIF(itd.servicelevel__text, '')) = 'standard' THEN 'Core'
       WHEN NULLIF(itd.servicelevel__text, '') IS NULL THEN 'Core'
@@ -67,7 +72,6 @@ SELECT DISTINCT ON (itx.id)
       -- Tier is Reciprocal
       COALESCE(CAST(itd.maxcosts__monetary_value AS DECIMAL(10,2)), 0.00) = 0.00 
     THEN 0.00
-
     WHEN 
       -- Tier is Pay for Peer
       COALESCE(CAST(evr.deliverycosts__monetary_value AS DECIMAL(10,2)), 0.00) > 0.00 
@@ -77,19 +81,22 @@ SELECT DISTINCT ON (itx.id)
         COALESCE(CAST(evr.deliverycosts__monetary_value AS DECIMAL(10,2)), 0.00),
         COALESCE(CAST(evr.offeredcosts__monetary_value AS DECIMAL(10,2)), 0.00)
       )
-
     ELSE 
       -- Default to maxcosts if no negotiated costs are present
       COALESCE(CAST(itd.maxcosts__monetary_value AS DECIMAL(10,2)), 0.00)
   END AS cost_final,
-  -- Original Cost a.k.a. Maximum Cost - the original cost at time of request submission
+  -- Original Cost a.k.a. maximum Cost - the original cost at time of request submission
   COALESCE(CAST(itd.maxcosts__monetary_value AS DECIMAL(10,2)), 0.00) AS cost_original,
   -- Direct (ReShare) supplier negotiated cost a.k.a. deliveryCosts
   COALESCE(CAST(evr.deliverycosts__monetary_value AS DECIMAL(10,2)), 0.00) AS cost_negotiated_direct,
   -- ISO (Alma etc.) supplier negotiated cost a.k.a. offeredCosts
   COALESCE(CAST(evr.offeredcosts__monetary_value AS DECIMAL(10,2)), 0.00) AS cost_negotiated_iso,
-  -- Resource ANBD Record ID:
-  CAST(itd.bibinfo__supplier_unique_record_id AS INTEGER)
+  -- Resource ANBD Record ID - remove trailing spaces and transform non-integer values to NULL:
+  CASE
+  	WHEN trim(itd.bibinfo__supplier_unique_record_id) ~ '^\d+$'
+  	THEN CAST(trim(itd.bibinfo__supplier_unique_record_id) AS BIGINT)
+  	ELSE NULL
+	END AS bibinfo__supplier_unique_record_id
 FROM
   -- pull in complete ill_transaction__ table. All others are current data (non "__") tables.
   crosslink.ill_transaction__ AS itx
@@ -100,21 +107,39 @@ FROM
   LEFT JOIN crosslink.event AS ev ON itx.id = ev.ill_transaction_id
   -- data joined as requester
   LEFT JOIN crosslink.peer__customdata AS perc ON itx.requester_id = perc.__root__id
+  -- requester parent customdata
+  LEFT JOIN crosslink.peer__customdata AS perpc ON perc.parent = perpc.id
   -- data joined as supplier
   LEFT JOIN crosslink.peer__customdata AS pesc ON sup.supplier_id = pesc.__root__id
+  -- supplier parent customdata
+  LEFT JOIN crosslink.peer__customdata AS pespc ON pesc.parent = pespc.id
   -- timezone joins
   LEFT JOIN trove_timezones.tenant_timezones AS rtz ON perc.description = rtz.tenant
   LEFT JOIN trove_timezones.tenant_timezones AS stz ON pesc.description = stz.tenant
   -- negotiated costs joins
   LEFT JOIN crosslink.event__results AS evr ON ev.id = evr.__root__id
 WHERE
-  -- remove testing/dummy tenants
-  itx.requester_symbol != 'ISIL:AU-TESIX'
-  AND itx.requester_symbol != 'ISIL:AU-TESOX'
-  AND sup.supplier_symbol != 'ISIL:AU-TESIX'
-  AND sup.supplier_symbol != 'ISIL:AU-TESOX'
-  AND pesc.organization_id::INTEGER != 999999
-  AND perc.organization_id::INTEGER != 999999
+  -- remove testing/dummy tenants - relaxed to allow NULL and erroneous values. Not reported on but at least visible in the raw output.   
+  (
+    itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESIX'
+  ) AND
+  (
+    itx.supplier_symbol IS DISTINCT FROM 'ISIL:AU-TESIX'
+  ) AND
+  (
+    itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESOX'
+  ) AND
+  (
+    itx.supplier_symbol IS DISTINCT FROM 'ISIL:AU-TESOX'
+  ) AND
+  (
+    trim(pesc.organization_id) !~ '^\d+$' OR
+    CAST(trim(pesc.organization_id) AS BIGINT) IS DISTINCT FROM 999999
+  ) AND
+  (
+    trim(perc.organization_id) !~ '^\d+$' OR
+    CAST(trim(perc.organization_id) AS BIGINT) IS DISTINCT FROM 999999
+  )
   -- request must have an attached supplier
   AND sup.supplier_status = 'selected'
   -- remove 'Filled Locally' requests
