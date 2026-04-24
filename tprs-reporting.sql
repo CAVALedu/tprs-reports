@@ -9,36 +9,21 @@ SELECT DISTINCT ON (itx.id)
   -- Request status at time of the ILL transaction event - used for filtering
   itx.last_supplier_status,
   -- ILL Number / HRID - removing `norota` suffix if present:
-  CASE
-    WHEN right(requester_request_id, 7) = '~norota' THEN left(requester_request_id, -7)
-    ELSE requester_request_id
-  END AS trimmed_requester_request_id,
+  CASE WHEN right(requester_request_id, 7) = '~norota' THEN left(requester_request_id, -7) ELSE requester_request_id END AS trimmed_requester_request_id,
   -- Requester NUC - removing `ISIL:AU-` prefix if present:
-  CASE
-    WHEN left(requester_symbol, 8) = 'ISIL:AU-' THEN right(requester_symbol, -8)
-    ELSE requester_symbol
-  END AS trimmed_requester_symbol,
+  CASE WHEN left(requester_symbol, 8) = 'ISIL:AU-' THEN right(requester_symbol, -8) ELSE requester_symbol END AS trimmed_requester_symbol,
   -- Requester NUC / ISIL:
   itx.requester_symbol,
   -- Requester Org ID - casting to INTEGER; fall back to parent org ID
-  CASE
-    WHEN perc.organization_id IS NULL THEN CAST(perpc.organization_id AS INTEGER)
-    ELSE CAST(perc.organization_id AS INTEGER)
-  END AS requester_org_id,
+  CASE WHEN perc.organization_id IS NULL THEN CAST(perpc.organization_id AS INTEGER) ELSE CAST(perc.organization_id AS INTEGER) END AS requester_org_id,
   -- Requester Org Name:
   per.name AS requester_name,
   -- Supplier NUC / ISIL:
   sup.supplier_symbol,
   -- Supplier NUC - removing `ISIL:AU-` prefix if present:
-  CASE
-    WHEN left(sup.supplier_symbol, 8) = 'ISIL:AU-' THEN right(sup.supplier_symbol, -8)
-    ELSE sup.supplier_symbol
-  END AS trimmed_supplier_symbol,
+  CASE WHEN left(sup.supplier_symbol, 8) = 'ISIL:AU-' THEN right(sup.supplier_symbol, -8) ELSE sup.supplier_symbol END AS trimmed_supplier_symbol,
   -- Supplier Org ID - casting to INTEGER; fall back to parent org ID
-  CASE
-    WHEN pesc.organization_id IS NULL THEN CAST(pespc.organization_id AS INTEGER)
-    ELSE CAST(pesc.organization_id AS INTEGER)
-  END AS supplier_org_id,
+  CASE WHEN pesc.organization_id IS NULL THEN CAST(pespc.organization_id AS INTEGER) ELSE CAST(pesc.organization_id AS INTEGER) END AS supplier_org_id,
   -- Supplier Org Name:
   pes.name AS supplier_name,
   -- TO ADD: ISO ILL Number,
@@ -113,25 +98,17 @@ FROM
   LEFT JOIN crosslink.peer__customdata AS pesc ON sup.supplier_id = pesc.__root__id
   -- supplier parent customdata
   LEFT JOIN crosslink.peer__customdata AS pespc ON pesc.parent = pespc.id
-  -- timezone joins
-  LEFT JOIN trove_timezones.tenant_timezones AS rtz ON perc.description = rtz.tenant
-  LEFT JOIN trove_timezones.tenant_timezones AS stz ON pesc.description = stz.tenant
+  -- timezone joins - allows fallback to parent NUC TZ for branches
+  LEFT JOIN trove_timezones.tenant_timezones AS rtz  ON perc.description  = rtz.tenant
+  LEFT JOIN trove_timezones.tenant_timezones AS stz  ON pesc.description  = stz.tenant
   -- negotiated costs joins
   LEFT JOIN crosslink.event__results AS evr ON ev.id = evr.__root__id
 WHERE
-  -- remove testing/dummy tenants - relaxed to allow NULL and erroneous values. Not reported on but at least visible in the raw output.   
-  (
-    itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESIX'
-  ) AND
-  (
-    itx.supplier_symbol IS DISTINCT FROM 'ISIL:AU-TESIX'
-  ) AND
-  (
-    itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESOX'
-  ) AND
-  (
-    itx.supplier_symbol IS DISTINCT FROM 'ISIL:AU-TESOX'
-  ) AND
+  -- remove testing/dummy tenants - allows NULL and erroneous values. Not reported on but at least visible in the raw output.   
+  itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESIX' AND
+  itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESOX' AND
+  itx.supplier_symbol  IS DISTINCT FROM 'ISIL:AU-TESIX' AND
+  itx.supplier_symbol  IS DISTINCT FROM 'ISIL:AU-TESOX' AND
   (
     trim(pesc.organization_id) !~ '^\d+$' OR
     CAST(trim(pesc.organization_id) AS BIGINT) IS DISTINCT FROM 999999
@@ -155,8 +132,8 @@ WHERE
   AND (
   	itx.prev_supplier_status = 'ExpectToSupply'
   	OR itx.prev_supplier_status = 'RequestReceived'
-	OR itx.prev_supplier_status = 'WillSupply'
-	OR itx.prev_supplier_status IS NULL
+	  OR itx.prev_supplier_status = 'WillSupply'
+	  OR itx.prev_supplier_status IS NULL
 	)
   -- limit to requester messaging status update events
   AND ev.event_name = 'message-requester'
