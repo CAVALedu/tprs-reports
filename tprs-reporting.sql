@@ -126,9 +126,9 @@ WHERE
     itx.last_supplier_status = 'Loaned'
     OR itx.last_supplier_status = 'CopyCompleted'
   	)
-  -- remove Unfilled
+  -- remove Unfilled - MARKED FOR REVIEW/REMOVAL
   AND itx.last_supplier_status != 'Unfilled'
-  -- entry point for supplier status - don't want to include status updates that come after Loaned/CopyCompleted in the request lifecycle. NULL can come from ISO libraries.
+  -- entry point for supplier status - don't want to include status updates that come after Loaned/CopyCompleted in the request lifecycle. NULL can come from ISO libraries - MARKED FOR REVIEW/REMOVAL
   AND (
   	itx.prev_supplier_status = 'ExpectToSupply'
   	OR itx.prev_supplier_status = 'RequestReceived'
@@ -137,11 +137,15 @@ WHERE
 	)
   -- limit to requester messaging status update events
   AND ev.event_name = 'message-requester'
-  -- removes 'Overdue' and 'LoanCompleted' status updates overriding the timestamp
-  AND evr.statusinfo__status != 'Overdue'
-  AND evr.statusinfo__status != 'LoanCompleted'
-  -- removes partner messaging from overriding the status timestamp
+  -- limit to message status of 'Loaned' and 'CopyCompleted'
+  AND (
+  	evr.statusinfo__status = 'Loaned'
+	OR evr.statusinfo__status = 'CopyCompleted'
+	)
+  -- removes partner messaging from overriding the status timestamp - MARKED FOR REVIEW/REMOVAL
   AND evr.messageinfo__reason_for_message != 'Notification'
+  -- removes renewal messages from overriding the status timestamp - MARKED FOR REVIEW/REMOVAL
+  AND ev.event_data::text NOT ILIKE '%RenewResponse%'
 ORDER BY
--- ordering by the internal transaction ID and event timestamp (shipped) to ensure we get the last event for each transaction.
-  itx.id, ev.timestamp DESC
+-- ordering by the internal transaction ID and event timestamp (shipped) to ensure we get the first event for each transaction.
+  itx.id, ev.timestamp ASC
