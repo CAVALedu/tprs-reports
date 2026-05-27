@@ -1,5 +1,5 @@
 -- TPRS REPORTING SQL
--- Distinct allows us to remove duplicates where a request has multiple Loaned or CopyRequest status updates
+-- Distinct allows us to remove duplicates where a request has multiple Loaned or CopyCompleted status updates
 SELECT DISTINCT ON (itx.id)
   -- First 3 columns not displayed in report
   -- Internal transaction ID - used for linking
@@ -128,9 +128,10 @@ WHERE
   	)
   -- remove Unfilled - MARKED FOR REVIEW/REMOVAL
   AND itx.last_supplier_status != 'Unfilled'
-  -- entry point for supplier status - don't want to include status updates that come after Loaned/CopyCompleted in the request lifecycle. NULL can come from ISO libraries - MARKED FOR REVIEW/REMOVAL
+  -- entry point for supplier status - don't want to include status updates that come after Loaned/CopyCompleted in the request lifecycle
   AND (
-  	itx.prev_supplier_status = 'ExpectToSupply'
+  	itx.prev_supplier_status = 'Unfilled'
+    OR itx.prev_supplier_status = 'ExpectToSupply'
   	OR itx.prev_supplier_status = 'RequestReceived'
 	  OR itx.prev_supplier_status = 'WillSupply'
 	  OR itx.prev_supplier_status IS NULL
