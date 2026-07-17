@@ -1,4 +1,4 @@
--- TPRS ALL VALID REQUESTS SQL - 05-12-2025 - BETA - Based off Reporting SQL 05-12-2025
+-- TPRS ALL VALID REQUESTS SQL - 05-12-2025 - PROTOTYPE - Based off Reporting SQL 01-04-2025
 -- Distinct allows us to remove duplicates where a request has multiple Loaned or CopyRequest status updates
 SELECT DISTINCT ON (itx.id)
   -- First 3 columns not displayed in report
@@ -44,7 +44,7 @@ SELECT DISTINCT ON (itx.id)
   (ev.timestamp AT TIME ZONE 'UTC' ) AT TIME ZONE COALESCE(stz.timezone, 'Australia/NSW') AS date_activity,
   -- Service Type - Copy/Loan:
   itd.serviceinfo__service_type,
-  -- Service Level - replacing standard with Core, NULL with core, and first letter uppercase for consistency:
+  -- Service Level - replacing 'standard' with 'Core', NULL with 'Core', and first letter uppercase for consistency:
   CASE
       WHEN LOWER(NULLIF(itd.servicelevel__text, '')) = 'standard' THEN 'Core'
       WHEN NULLIF(itd.servicelevel__text, '') IS NULL THEN 'Core'
@@ -97,16 +97,18 @@ FROM
   -- data joined as requester
   LEFT JOIN crosslink.peer__customdata AS perc ON itx.requester_id = perc.__root__id
   -- requester parent customdata
-  LEFT JOIN crosslink.peer__customdata AS perpc ON perc.parent = perpc.id
+  LEFT JOIN crosslink.peer__customdata AS perpc ON perc.parent = perpc.id::text
   -- data joined as supplier
   LEFT JOIN crosslink.peer__customdata AS pesc ON sup.supplier_id = pesc.__root__id
   -- supplier parent customdata
-  LEFT JOIN crosslink.peer__customdata AS pespc ON pesc.parent = pespc.id
+  LEFT JOIN crosslink.peer__customdata AS pespc ON pesc.parent = pespc.id::text
   -- timezone joins
   LEFT JOIN trove_timezones.tenant_timezones AS rtz  ON perc.description  = rtz.tenant
   LEFT JOIN trove_timezones.tenant_timezones AS stz  ON pesc.description  = stz.tenant
   -- negotiated costs joins
   LEFT JOIN crosslink.event__results AS evr ON ev.id = evr.__root__id
+  -- request status joins
+  LEFT JOIN crosslink.event__events AS eve ON ev.id = eve.__root__id
 WHERE
   itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESIX' AND
   itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESOX' AND
@@ -122,5 +124,5 @@ WHERE
   )
   AND ev.event_name = 'message-requester'
 ORDER BY
--- ordering by the internal transaction ID and event timestamp (shipped) to ensure we get the last event for each transaction.
+-- ordering by the internal transaction ID and event timestamp
   itx.id, ev.timestamp DESC
