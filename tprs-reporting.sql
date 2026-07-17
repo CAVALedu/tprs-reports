@@ -1,5 +1,5 @@
 -- TPRS REPORTING SQL
--- Distinct allows us to remove duplicates where a request has multiple Loaned or CopyRequest status updates
+-- Distinct allows us to remove duplicates where a request has multiple Loaned or CopyCompleted status updates
 SELECT DISTINCT ON (itx.id)
   -- First 3 columns not displayed in report
   -- Internal transaction ID - used for linking
@@ -93,16 +93,18 @@ FROM
   -- data joined as requester
   LEFT JOIN crosslink.peer__customdata AS perc ON itx.requester_id = perc.__root__id
   -- requester parent customdata
-  LEFT JOIN crosslink.peer__customdata AS perpc ON perc.parent = perpc.id
+  LEFT JOIN crosslink.peer__customdata AS perpc ON perc.parent = perpc.id::text
   -- data joined as supplier
   LEFT JOIN crosslink.peer__customdata AS pesc ON sup.supplier_id = pesc.__root__id
   -- supplier parent customdata
-  LEFT JOIN crosslink.peer__customdata AS pespc ON pesc.parent = pespc.id
+  LEFT JOIN crosslink.peer__customdata AS pespc ON pesc.parent = pespc.id::text
   -- timezone joins - allows fallback to parent NUC TZ for branches
   LEFT JOIN trove_timezones.tenant_timezones AS rtz  ON perc.description  = rtz.tenant
   LEFT JOIN trove_timezones.tenant_timezones AS stz  ON pesc.description  = stz.tenant
   -- negotiated costs joins
   LEFT JOIN crosslink.event__results AS evr ON ev.id = evr.__root__id
+  -- request status joins
+  LEFT JOIN crosslink.event__events AS eve ON ev.id = eve.__root__id
 WHERE
   -- remove testing/dummy tenants - allows NULL and erroneous values. Not reported on but at least visible in the raw output.   
   itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESIX' AND
@@ -128,9 +130,10 @@ WHERE
   	)
   -- remove Unfilled - MARKED FOR REVIEW/REMOVAL
   AND itx.last_supplier_status != 'Unfilled'
-  -- entry point for supplier status - don't want to include status updates that come after Loaned/CopyCompleted in the request lifecycle. NULL can come from ISO libraries - MARKED FOR REVIEW/REMOVAL
+  -- entry point for supplier status - don't want to include status updates that come after Loaned/CopyCompleted in the request lifecycle
   AND (
-  	itx.prev_supplier_status = 'ExpectToSupply'
+  	itx.prev_supplier_status = 'Unfilled'
+    OR itx.prev_supplier_status = 'ExpectToSupply'
   	OR itx.prev_supplier_status = 'RequestReceived'
 	  OR itx.prev_supplier_status = 'WillSupply'
 	  OR itx.prev_supplier_status IS NULL
@@ -139,13 +142,11 @@ WHERE
   AND ev.event_name = 'message-requester'
   -- limit to message status of 'Loaned' and 'CopyCompleted'
   AND (
-  	evr.statusinfo__status = 'Loaned'
-	OR evr.statusinfo__status = 'CopyCompleted'
+  	eve.statusinfo__status = 'Loaned'
+	OR eve.statusinfo__status = 'CopyCompleted'
 	)
-  -- removes partner messaging from overriding the status timestamp - MARKED FOR REVIEW/REMOVAL
-  AND evr.messageinfo__reason_for_message != 'Notification'
-  -- removes renewal messages from overriding the status timestamp - MARKED FOR REVIEW/REMOVAL
-  AND ev.event_data::text NOT ILIKE '%RenewResponse%'
+  -- limit to status changing events, removing notifications and other types of update messages
+  AND eve.messageinfo__reason_for_message = 'StatusChange'
 ORDER BY
 -- ordering by the internal transaction ID and event timestamp (shipped) to ensure we get the first event for each transaction.
   itx.id, ev.timestamp ASC
