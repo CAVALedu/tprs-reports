@@ -119,17 +119,10 @@ WHERE
     trim(perc.organization_id) !~ '^\d+$' OR
     CAST(trim(perc.organization_id) AS BIGINT) IS DISTINCT FROM 999999
   )
-  -- request must have an attached supplier
+  -- request must have an attached supplier - can also link correct supplier in edge cases
   AND sup.supplier_status = 'selected'
   -- remove 'Filled Locally' requests
   AND sup.local_supplier = FALSE
-  -- request must have the status of Loaned ('Shipped' status for Loans) or CopyCompleted ('Document Delivered' for Copies)
-  AND (
-    itx.last_supplier_status = 'Loaned'
-    OR itx.last_supplier_status = 'CopyCompleted'
-  	)
-  -- remove Unfilled - MARKED FOR REVIEW/REMOVAL
-  AND itx.last_supplier_status != 'Unfilled'
   -- entry point for supplier status - don't want to include status updates that come after Loaned/CopyCompleted in the request lifecycle
   AND (
   	itx.prev_supplier_status = 'Unfilled'
@@ -138,15 +131,13 @@ WHERE
 	  OR itx.prev_supplier_status = 'WillSupply'
 	  OR itx.prev_supplier_status IS NULL
 	)
-  -- limit to requester messaging status update events
-  AND ev.event_name = 'message-requester'
+  -- limit to status changing events, removing notifications and other types of update messages
+  AND eve.messageinfo__reason_for_message = 'StatusChange'  
   -- limit to message status of 'Loaned' and 'CopyCompleted'
   AND (
   	eve.statusinfo__status = 'Loaned'
 	OR eve.statusinfo__status = 'CopyCompleted'
 	)
-  -- limit to status changing events, removing notifications and other types of update messages
-  AND eve.messageinfo__reason_for_message = 'StatusChange'
 ORDER BY
 -- ordering by the internal transaction ID and event timestamp (shipped) to ensure we get the first event for each transaction.
   itx.id, ev.timestamp ASC
