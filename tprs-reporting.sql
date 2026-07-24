@@ -87,9 +87,9 @@ FROM
   crosslink.ill_transaction__ AS itx
   LEFT JOIN crosslink.ill_transaction__data AS itd ON itx.id = itd.__root__id
   LEFT JOIN crosslink.peer AS per ON itx.requester_id = per.id
-  LEFT JOIN crosslink.located_supplier AS sup ON itx.id = sup.ill_transaction_id
+  INNER JOIN crosslink.located_supplier AS sup ON itx.id = sup.ill_transaction_id
   LEFT JOIN crosslink.peer AS pes ON sup.supplier_id = pes.id
-  LEFT JOIN crosslink.event AS ev ON itx.id = ev.ill_transaction_id
+  INNER JOIN crosslink.event AS ev ON itx.id = ev.ill_transaction_id
   -- data joined as requester
   LEFT JOIN crosslink.peer__customdata AS perc ON itx.requester_id = perc.__root__id
   -- requester parent customdata
@@ -104,7 +104,7 @@ FROM
   -- negotiated costs joins
   LEFT JOIN crosslink.event__results AS evr ON ev.id = evr.__root__id
   -- request status joins
-  LEFT JOIN crosslink.event__events AS eve ON ev.id = eve.__root__id
+  INNER JOIN crosslink.event__events AS eve ON ev.id = eve.__root__id
 WHERE
   -- remove testing/dummy tenants - allows NULL and erroneous values. Not reported on but at least visible in the raw output.   
   itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESIX' AND
