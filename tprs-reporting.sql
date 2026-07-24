@@ -140,4 +140,4 @@ WHERE
 	)
 ORDER BY
 -- ordering by the internal transaction ID and event timestamp (shipped) to ensure we get the first event for each transaction.
-  itx.id, ev.timestamp ASC
+  itx.id, ev.timestamp ASC, ev.id ASC
