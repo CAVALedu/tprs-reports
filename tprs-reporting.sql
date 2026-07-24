@@ -15,7 +15,7 @@ SELECT DISTINCT ON (itx.id)
   -- Requester NUC / ISIL:
   itx.requester_symbol,
   -- Requester Org ID - casting to INTEGER; fall back to parent org ID
-  CASE WHEN perc.organization_id IS NULL THEN CAST(perpc.organization_id AS INTEGER) ELSE CAST(perc.organization_id AS INTEGER) END AS requester_org_id,
+  CASE WHEN perc.organization_id ~ '^\d+$' THEN CAST(perc.organization_id AS INTEGER) WHEN perpc.organization_id ~ '^\d+$' THEN CAST(perpc.organization_id AS INTEGER) ELSE NULL END AS requester_org_id,
   -- Requester Org Name:
   per.name AS requester_name,
   -- Supplier NUC / ISIL:
@@ -23,7 +23,7 @@ SELECT DISTINCT ON (itx.id)
   -- Supplier NUC - removing `ISIL:AU-` prefix if present:
   CASE WHEN left(sup.supplier_symbol, 8) = 'ISIL:AU-' THEN right(sup.supplier_symbol, -8) ELSE sup.supplier_symbol END AS trimmed_supplier_symbol,
   -- Supplier Org ID - casting to INTEGER; fall back to parent org ID
-  CASE WHEN pesc.organization_id IS NULL THEN CAST(pespc.organization_id AS INTEGER) ELSE CAST(pesc.organization_id AS INTEGER) END AS supplier_org_id,
+  CASE WHEN pesc.organization_id ~ '^\d+$' THEN CAST(pesc.organization_id AS INTEGER) WHEN pespc.organization_id ~ '^\d+$' THEN CAST(pespc.organization_id AS INTEGER) ELSE NULL END AS supplier_org_id,
   -- Supplier Org Name:
   pes.name AS supplier_name,
   -- TO ADD: ISO ILL Number,
