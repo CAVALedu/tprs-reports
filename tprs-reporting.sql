@@ -15,7 +15,7 @@ SELECT DISTINCT ON (itx.id)
   -- Requester NUC / ISIL:
   itx.requester_symbol,
   -- Requester Org ID - casting to INTEGER; fall back to parent org ID
-  CASE WHEN perc.organization_id IS NULL THEN CAST(perpc.organization_id AS INTEGER) ELSE CAST(perc.organization_id AS INTEGER) END AS requester_org_id,
+  CASE WHEN perc.organization_id ~ '^\d+$' THEN CAST(perc.organization_id AS INTEGER) WHEN perpc.organization_id ~ '^\d+$' THEN CAST(perpc.organization_id AS INTEGER) ELSE NULL END AS requester_org_id,
   -- Requester Org Name:
   per.name AS requester_name,
   -- Supplier NUC / ISIL:
@@ -23,7 +23,7 @@ SELECT DISTINCT ON (itx.id)
   -- Supplier NUC - removing `ISIL:AU-` prefix if present:
   CASE WHEN left(sup.supplier_symbol, 8) = 'ISIL:AU-' THEN right(sup.supplier_symbol, -8) ELSE sup.supplier_symbol END AS trimmed_supplier_symbol,
   -- Supplier Org ID - casting to INTEGER; fall back to parent org ID
-  CASE WHEN pesc.organization_id IS NULL THEN CAST(pespc.organization_id AS INTEGER) ELSE CAST(pesc.organization_id AS INTEGER) END AS supplier_org_id,
+  CASE WHEN pesc.organization_id ~ '^\d+$' THEN CAST(pesc.organization_id AS INTEGER) WHEN pespc.organization_id ~ '^\d+$' THEN CAST(pespc.organization_id AS INTEGER) ELSE NULL END AS supplier_org_id,
   -- Supplier Org Name:
   pes.name AS supplier_name,
   -- TO ADD: ISO ILL Number,
@@ -87,9 +87,9 @@ FROM
   crosslink.ill_transaction__ AS itx
   LEFT JOIN crosslink.ill_transaction__data AS itd ON itx.id = itd.__root__id
   LEFT JOIN crosslink.peer AS per ON itx.requester_id = per.id
-  LEFT JOIN crosslink.located_supplier AS sup ON itx.id = sup.ill_transaction_id
+  INNER JOIN crosslink.located_supplier AS sup ON itx.id = sup.ill_transaction_id
   LEFT JOIN crosslink.peer AS pes ON sup.supplier_id = pes.id
-  LEFT JOIN crosslink.event AS ev ON itx.id = ev.ill_transaction_id
+  INNER JOIN crosslink.event AS ev ON itx.id = ev.ill_transaction_id
   -- data joined as requester
   LEFT JOIN crosslink.peer__customdata AS perc ON itx.requester_id = perc.__root__id
   -- requester parent customdata
@@ -104,7 +104,7 @@ FROM
   -- negotiated costs joins
   LEFT JOIN crosslink.event__results AS evr ON ev.id = evr.__root__id
   -- request status joins
-  LEFT JOIN crosslink.event__events AS eve ON ev.id = eve.__root__id
+  INNER JOIN crosslink.event__events AS eve ON ev.id = eve.__root__id
 WHERE
   -- remove testing/dummy tenants - allows NULL and erroneous values. Not reported on but at least visible in the raw output.   
   itx.requester_symbol IS DISTINCT FROM 'ISIL:AU-TESIX' AND
@@ -119,17 +119,10 @@ WHERE
     trim(perc.organization_id) !~ '^\d+$' OR
     CAST(trim(perc.organization_id) AS BIGINT) IS DISTINCT FROM 999999
   )
-  -- request must have an attached supplier
+  -- request must have an attached supplier - can also link correct supplier in edge cases
   AND sup.supplier_status = 'selected'
   -- remove 'Filled Locally' requests
   AND sup.local_supplier = FALSE
-  -- request must have the status of Loaned ('Shipped' status for Loans) or CopyCompleted ('Document Delivered' for Copies)
-  AND (
-    itx.last_supplier_status = 'Loaned'
-    OR itx.last_supplier_status = 'CopyCompleted'
-  	)
-  -- remove Unfilled - MARKED FOR REVIEW/REMOVAL
-  AND itx.last_supplier_status != 'Unfilled'
   -- entry point for supplier status - don't want to include status updates that come after Loaned/CopyCompleted in the request lifecycle
   AND (
   	itx.prev_supplier_status = 'Unfilled'
@@ -138,15 +131,13 @@ WHERE
 	  OR itx.prev_supplier_status = 'WillSupply'
 	  OR itx.prev_supplier_status IS NULL
 	)
-  -- limit to requester messaging status update events
-  AND ev.event_name = 'message-requester'
+  -- limit to status changing events, removing notifications and other types of update messages
+  AND eve.messageinfo__reason_for_message = 'StatusChange'  
   -- limit to message status of 'Loaned' and 'CopyCompleted'
   AND (
   	eve.statusinfo__status = 'Loaned'
 	OR eve.statusinfo__status = 'CopyCompleted'
 	)
-  -- limit to status changing events, removing notifications and other types of update messages
-  AND eve.messageinfo__reason_for_message = 'StatusChange'
 ORDER BY
 -- ordering by the internal transaction ID and event timestamp (shipped) to ensure we get the first event for each transaction.
-  itx.id, ev.timestamp ASC
+  itx.id, ev.timestamp ASC, ev.id ASC
