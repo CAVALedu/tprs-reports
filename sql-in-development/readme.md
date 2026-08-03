@@ -1,0 +1,2 @@
+## PLEASE NOTE
+These SQL scripts are currently under development and have not yet been fully tested. They may be using older SQL building principles and not provide correct outcomes. Provided for educational purposes.

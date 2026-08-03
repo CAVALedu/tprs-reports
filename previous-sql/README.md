@@ -1,0 +1,1 @@
+Outdated SQL that were historically used. Can be useful if trying to rerun a monthly report using the matching SQL statement of the time.
