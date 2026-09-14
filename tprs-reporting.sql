@@ -139,7 +139,7 @@ WHERE
 	OR eve.statusinfo__status = 'CopyCompleted'
 	)
   -- limit to events to requester only - required for cost negotiation logic
-  AND ev.event_name = 'message-requester
+  AND ev.event_name = 'message-requester'
 ORDER BY
 -- ordering by the internal transaction ID and event timestamp (shipped) to ensure we get the first event for each transaction.
   itx.id, ev.timestamp, ev.id ASC
